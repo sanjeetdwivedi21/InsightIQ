@@ -8,3 +8,4 @@ data/processed/*.db
 .ipynb_checkpoints/
 .pytest_cache/
 .DS_Store
+*.zip

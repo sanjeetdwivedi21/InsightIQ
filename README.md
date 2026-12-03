@@ -4,8 +4,8 @@ Ask business questions in plain English and get back SQL, analysis, charts, insi
 
 InsightIQ is a portfolio project that mimics what a business analyst does every day: write SQL, analyse the results, build charts and explain what the numbers mean. Non-technical users should be able to ask *"Why did revenue decrease in March?"* and get an answer that is backed by real data.
 
-> **Project status: in development (Phase 4 of 9 complete).**
-> The data layer, the natural-language-to-SQL engine and the analytics engine are finished and tested. The visualization, insight and dashboard layers are planned and are being built phase by phase. Sections below clearly mark what is **done** and what is **planned**.
+> **Project status: in development (Phase 7 of 9 complete).**
+> The data layer, the natural-language-to-SQL engine, the analytics engine, the chart engine, the AI insight generator and the Streamlit dashboard are finished and tested. PDF reports, the final security review and deployment are still to come. Sections below clearly mark what is **done** and what is **planned**.
 
 ---
 
@@ -17,9 +17,9 @@ InsightIQ is a portfolio project that mimics what a business analyst does every 
 | 2 | Synthetic dataset and SQLite database | Done (18/18 data-quality checks, 10/10 tests pass) |
 | 3 | Natural language to SQL engine and SQL validator | Done (30/30 tests pass; 19-question live benchmark below) |
 | 4 | Python business analytics engine (incl. revenue-drop investigation) | Done (25 tests pass) |
-| 5 | Automated Plotly visualization engine | Planned |
-| 6 | AI business insight generator | Planned |
-| 7 | Streamlit dashboard (5 pages) | Planned |
+| 5 | Automated Plotly visualization engine | Done (tests in `tests/test_visualization.py`) |
+| 6 | AI business insight generator (with verification) and orchestrator | Done (tests in `tests/test_insights.py`) |
+| 7 | Streamlit dashboard (5 pages) | Done (tests in `tests/test_dashboard_services.py` and `tests/test_ui_pages.py`) |
 | 8 | PDF and CSV report generation | Planned |
 | 9 | Testing, security review, optimization, deployment | Planned |
 
@@ -52,7 +52,7 @@ Question (Streamlit)
 | Database | SQLite (schema is PostgreSQL-compatible) via SQLAlchemy |
 | AI | Configurable LLM provider: NVIDIA NIM (tested live); Anthropic and OpenAI adapters are included but not yet tested live |
 | Frontend (planned) | Streamlit |
-| Visualization (planned) | Plotly |
+| Visualization | Plotly |
 | Reports (planned) | ReportLab |
 | Config and validation | Pydantic, python-dotenv |
 | Testing | pytest |
@@ -145,6 +145,74 @@ Two safeguards against misleading conclusions: comparisons for high-value custom
 
 Testing: 25 tests use hand-calculable toy data for exact formulas and the real database for reconciliation with plain SQL. The tests were also checked by deliberately injecting bugs into the code to confirm they fail.
 
+### 8. Visualization engine
+
+Plotly charts that are chosen automatically from the question and the shape of the result table.
+
+| Result shape | Chart |
+|---|---|
+| One row | KPI card |
+| Time + measure | Line (one line per group for small category columns) |
+| Category + measure | Vertical bars, horizontal ranked bars, or a donut for parts of a whole |
+| Two categories + measure | Heatmap |
+| Two numeric columns | Scatter with trend line and a "correlation is not cause" note |
+| Anything else | A table (no chart is better than a misleading chart) |
+
+Built-in safeguards: bars, lines and heatmaps start at zero; there is never a second value axis; a donut is refused for negative values, averages or more than 6 slices; long lists are cut to the top 20 and the chart says so; missing values are left out or shown as gaps and the chart says so; amounts use ₹ lakh/crore labels and a colour-blind-safe palette; every figure is responsive.
+
+For *"Why did revenue decrease in March?"* eight charts are produced from the investigation report: monthly trend, category comparison, category change, customer contribution, average order value, volume-vs-AOV split, regional comparison and a regional heatmap. Titles and values come from the report, nothing is typed in by hand.
+
+```bash
+python -m src.visualization.demo --month 2025-03 --open
+```
+
+writes `revenue_investigation_2025-03.html` and `auto_chart_samples.html` to `data/processed/charts/`.
+
+### 9. AI insight generator and orchestrator
+
+The AI writes the wording; the numbers always come from SQL and Pandas. For every answer the system builds an **evidence pack** (facts, hypotheses, small tables, definitions, limitations) and the AI may use nothing else. Its answer has seven sections: executive summary, key findings, performance breakdown, business interpretation, possible reasons, recommendations, and confidence with limitations.
+
+Every AI answer is **verified before it is shown**:
+
+- every number must appear in the evidence (₹ lakh/crore, percentages and counts are understood, rounding to the digits shown is allowed);
+- no causal wording ("because", "led to", "due to"...) outside the hypotheses section;
+- every cited evidence id must exist, and every recommendation must cite the findings it is based on.
+
+If the check fails, the AI gets one chance to repair its answer. If it fails again, or the AI is unavailable, a deterministic summary built directly from the verified facts is shown instead (`Insight.source` is `llm` or `template`). Hypotheses are kept apart from facts and labelled "not confirmed"; a question with a wrong premise ("why did revenue decrease?" when it increased) is corrected in the first sentence.
+
+The **orchestrator** (`src/services/orchestrator.py`) is the single entry point for the dashboard: revenue-change questions go to the analytics investigation (plus a read-only SQL query and 8 charts), all other questions go through the SQL engine, an automatic chart and an insight. It keeps conversation history for follow-up questions.
+
+**Measured with the real model** (`python -m tests.live_insight_eval`, 8 questions, model `nvidia/nemotron-3.5-super-vl-120b-a12b`, thinking switched off):
+
+| Result | Value |
+|---|---|
+| Insights written by the AI that passed verification | 7 of 7 (6 on the first try, 1 after one repair) |
+| Fell back to the verified summary | 0 of 7 |
+| Unanswerable question ("weather in Delhi") correctly refused | 1 of 1 |
+| Content checks (e.g. the wrong-premise question says revenue increased) | 8 of 8 |
+| Time per answer | about 5 to 24 seconds |
+
+An earlier run on the same questions had 4 of 7 fall back, because of an over-strict causal-wording check, empty answers from the reasoning model and a 60-second timeout. All three were fixed, and the fallback path is what protected the user in that run. **Limits of this result:** 8 questions, one model, one run (AI output varies from run to run), and the questions were written by the author.
+
+**What the verification does not do:** it checks that a number *exists* in the evidence, not that it is attached to the right label, and it cannot judge whether a recommendation is wise. Treat it as a safety net, not a fact-checker.
+
+```bash
+python -m src.services.orchestrator "Why did revenue decrease in March?"
+python -m tests.live_insight_eval        # measures the real model: verified on first try / repaired / fallback
+```
+
+### 10. Streamlit dashboard
+
+Run it with `streamlit run app.py`. Pages:
+
+- **Dashboard:** KPI cards with month-over-month change, revenue and profit trend, average order value, category performance, regional share and a region x month heatmap, for a period you choose.
+- **AI Analyst:** a chat. Example questions, the answer in tabs (Answer, Charts, Data, SQL and checks, Findings), the SQL that ran and its safety checks, how the AI's answer was verified, and follow-up questions that use the earlier SQL as context.
+- **Data Explorer:** tables, columns and keys, previews and per-column statistics (read-only; table names are checked against a fixed list).
+- **Query History:** every question with status, SQL, time, AI calls and a preview of the result, kept in a separate app database.
+- **Reports:** download an earlier analysis as Markdown, CSV or JSON (PDF reports are the next phase).
+
+Design choices: the pages are thin and call the same orchestrator the tests use; the business database is built automatically at start-up if it is missing (so a hosted app works without the `.db` file); each browser session can ask a limited number of questions (`MAX_QUESTIONS_PER_SESSION`, default 30) to protect the AI quota; downloaded CSV files neutralise text that a spreadsheet could run as a formula. On a hosted app the history file lives on temporary storage and can be reset when the app restarts.
+
 ---
 
 ## Getting started
@@ -184,6 +252,8 @@ Edit `.env` and set your provider, model and key (keep the key only in `.env`, w
 ```text
 LLM_PROVIDER=nvidia
 LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+LLM_THINKING=off
+LLM_TIMEOUT_SECONDS=120
 NVIDIA_API_KEY=your-key-here
 ```
 
@@ -221,6 +291,13 @@ python -m tests.live_eval                 # live benchmark against your configur
 python -m tests.live_eval --model <id>    # compare another model
 python -m pytest tests/test_analytics.py -v                  # analytics engine (25 tests)
 python -m src.analytics.revenue_drop --month 2025-03         # explain a month's revenue change
+python -m pytest tests/test_visualization.py -v              # chart engine
+python -m src.visualization.demo --month 2025-03 --open      # see the charts in your browser
+python -m pytest tests/test_insights.py -v                   # insight generator + orchestrator (offline)
+python -m pytest tests/test_dashboard_services.py -v         # dashboard data, explorer, history, exports
+python -m pytest tests/test_ui_pages.py -v                   # runs every Streamlit page headlessly
+streamlit run app.py                                         # start the app
+python -m src.services.orchestrator "Why did revenue decrease in March?"   # full pipeline (needs your API key)
 ```
 
 ---
@@ -229,7 +306,8 @@ python -m src.analytics.revenue_drop --month 2025-03         # explain a month's
 
 ```
 InsightIQ/
-├── app.py                      # (planned) Streamlit entry point
+├── app.py                      # Streamlit entry point and page router (run: streamlit run app.py)
+├── views/home.py               # the Home page
 ├── requirements.txt
 ├── .env.example
 ├── config/settings.py          # typed settings loaded from .env
@@ -244,16 +322,24 @@ InsightIQ/
 │   └── connection.py           # read-only and write connections
 ├── src/
 │   ├── models.py               # result containers
-│   ├── ai/                     # llm_client, prompts, sql_generator
+│   ├── ai/                     # llm_client, prompts, sql_generator, evidence, number_check, insight_generator
 │   ├── sql/                    # sql_validator, query_executor, schema_provider
-│   ├── services/nl2sql.py      # question -> SQL -> result pipeline
+│   ├── services/               # nl2sql, orchestrator, dashboard_data, data_explorer, history_store, exports
+│   ├── ui/                     # Streamlit helpers: theme, compat, state, components
 │   ├── analytics/              # revenue, product, customer analysis; revenue_drop investigation
-│   └── visualization/ reports/ # (planned)
-├── pages/                      # (planned) Streamlit pages
+│   ├── visualization/          # chart_selector, chart_generator, investigation_charts, formatting, demo
+│   └── reports/                # (planned)
+├── pages/                      # 1_Dashboard, 2_AI_Analyst, 3_Data_Explorer, 4_Query_History, 5_Reports
+├── .streamlit/config.toml      # theme and server settings
 └── tests/
     ├── test_database.py
     ├── test_sql.py
     ├── test_analytics.py
+    ├── test_visualization.py
+    ├── test_insights.py
+    ├── test_dashboard_services.py
+    ├── test_ui_pages.py        # headless page tests (Streamlit AppTest)
+    ├── live_insight_eval.py    # measures the real model as insight writer
     └── live_eval.py            # benchmark with reference queries
 ```
 

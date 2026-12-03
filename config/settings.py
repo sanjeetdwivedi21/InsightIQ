@@ -16,7 +16,8 @@ class Settings(BaseModel):
     # --- LLM ---
     llm_provider: str = Field(default="anthropic", pattern="^(anthropic|openai|nvidia)$")
     llm_model: str = "claude-sonnet-4-5"
-    llm_timeout_seconds: int = Field(default=60, ge=5, le=600)
+    llm_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    llm_thinking: str = Field(default="default", pattern="^(default|on|off)$")
     anthropic_api_key: SecretStr = SecretStr("")
     openai_api_key: SecretStr = SecretStr("")
     nvidia_api_key: SecretStr = SecretStr("")
@@ -41,7 +42,8 @@ def get_settings() -> Settings:
     return Settings(
         llm_provider=os.getenv("LLM_PROVIDER", "anthropic"),
         llm_model=os.getenv("LLM_MODEL", "claude-sonnet-4-5"),
-        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", 60)),
+        llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", 120)),
+        llm_thinking=os.getenv("LLM_THINKING", "default").lower(),
         anthropic_api_key=SecretStr(os.getenv("ANTHROPIC_API_KEY", "")),
         openai_api_key=SecretStr(os.getenv("OPENAI_API_KEY", "")),
         nvidia_api_key=SecretStr(os.getenv("NVIDIA_API_KEY", "")),

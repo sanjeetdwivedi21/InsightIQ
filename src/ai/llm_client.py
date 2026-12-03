@@ -29,8 +29,19 @@ BACKOFF_SECONDS = 2  # waits 2s, 4s, 8s between retries
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
+MAX_TOKENS_CEILING = 16384
+
+
 class LLMError(Exception):
     """Any problem talking to the LLM. Message is safe to show to the user (never contains keys)."""
+
+
+class LLMEmptyError(LLMError):
+    """The model answered with nothing (often a reasoning model that used every token thinking)."""
+
+    def __init__(self, message: str, hit_limit: bool = False) -> None:
+        super().__init__(message)
+        self.hit_limit = hit_limit
 
 
 def strip_thinking(text: str) -> str:
@@ -55,12 +66,22 @@ class LLMClient:
     # ---------- public ----------
     def generate(self, system: str, messages: list[dict], temperature: float = 0.0,
                  max_tokens: int = 4096) -> str:
-        """Return the model's answer text. `messages` = [{"role": "user"|"assistant", "content": str}, ...]."""
+        """Return the model's answer text. `messages` = [{"role": "user"|"assistant", "content": str}, ...].
+        Rate limits and server errors are retried with a pause. An EMPTY answer is retried too, and if the
+        model ran out of tokens while thinking, the token budget is doubled for the next try."""
         last_exc: Exception | None = None
         for attempt in range(MAX_RETRIES + 1):
             try:
                 text = self._call(system, messages, temperature, max_tokens)
                 return self._finalize(text)
+            except LLMEmptyError as exc:
+                last_exc = exc
+                if attempt < MAX_RETRIES:
+                    if exc.hit_limit:
+                        max_tokens = min(max_tokens * 2, MAX_TOKENS_CEILING)
+                    logger.warning("LLM returned an empty answer; retrying (max_tokens=%d)", max_tokens)
+                    continue
+                break
             except LLMError:
                 raise
             except Exception as exc:  # provider SDK errors
@@ -96,18 +117,20 @@ class LLMClient:
                     raise LLMError("OPENAI_API_KEY is empty. Add it to your .env file.")
                 self._client = OpenAI(api_key=key, timeout=self._timeout, max_retries=0)
 
-        resp = self._client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "system", "content": system}, *messages],
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        kwargs = dict(model=self.model, messages=[{"role": "system", "content": system}, *messages],
+                      temperature=temperature, max_tokens=max_tokens)
+        thinking = getattr(self._settings, "llm_thinking", "default")
+        if self.provider == "nvidia" and thinking in ("on", "off"):
+            # NVIDIA NIM reasoning models accept this switch; "off" is much faster for plain tasks.
+            kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": thinking == "on"}}
+        resp = self._client.chat.completions.create(**kwargs)
         # Only the final answer (`content`). Reasoning models keep their thinking in a
         # separate field, which we deliberately ignore.
-        content = resp.choices[0].message.content
+        choice = resp.choices[0]
+        content = choice.message.content
         if not content:
-            raise LLMError("The model returned an empty answer (it may have spent all tokens "
-                           "thinking). Try a larger max_tokens or a different model.")
+            raise LLMEmptyError("The model returned an empty answer (it may have spent all tokens thinking).",
+                                hit_limit=getattr(choice, "finish_reason", None) == "length")
         return content
 
     def _call_anthropic(self, system, messages, temperature, max_tokens) -> str:
@@ -133,11 +156,14 @@ class LLMClient:
 
     @staticmethod
     def _friendly(exc: Exception | None) -> str:
+        if isinstance(exc, LLMEmptyError):
+            return (f"{exc} Try LLM_THINKING=off in .env, a larger token limit, or a different model.")
         status = getattr(exc, "status_code", None)
         hints = {
             401: "Authentication failed: check your API key in .env.",
             403: "Access denied for this model or key.",
             404: "Model not found: check LLM_MODEL in .env (copy the exact ID from the model page).",
+            410: "This model has been retired or removed. Pick another model ID from the catalog.",
             429: "Rate limit reached even after retries. Wait a minute and try again.",
         }
         if status in hints:

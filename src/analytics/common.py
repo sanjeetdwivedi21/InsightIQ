@@ -1,6 +1,4 @@
 """
-src/analytics/common.py
-
 Small shared helpers for the analytics modules: errors, month arithmetic,
 safe maths, money/percent formatting and JSON-friendly conversion.
 """

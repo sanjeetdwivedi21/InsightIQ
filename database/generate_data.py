@@ -275,10 +275,11 @@ def inject_data_quality_issues(rng, customers: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([df, dupes], ignore_index=True)
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+def write_raw_files(raw_dir: Path | None = None) -> Path:
+    """Generate the dataset and write the five CSV files. Same seed -> identical data every time."""
+    raw_dir = Path(raw_dir) if raw_dir else RAW_DIR
     rng = np.random.default_rng(SEED)
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    raw_dir.mkdir(parents=True, exist_ok=True)
 
     customers = generate_customers(rng)
     products = generate_products(rng)
@@ -287,8 +288,14 @@ def main() -> None:
 
     for name, df in [("customers", customers_raw), ("products", products), ("orders", orders),
                      ("order_items", items), ("payments", payments)]:
-        df.to_csv(RAW_DIR / f"{name}.csv", index=False)
-        logger.info("Wrote %-12s %6d rows -> data/raw/%s.csv", name, len(df), name)
+        df.to_csv(raw_dir / f"{name}.csv", index=False)
+        logger.info("Wrote %-12s %6d rows -> %s/%s.csv", name, len(df), raw_dir.name, name)
+    return raw_dir
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    write_raw_files()
 
 
 if __name__ == "__main__":

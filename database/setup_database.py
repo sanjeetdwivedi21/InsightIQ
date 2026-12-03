@@ -36,10 +36,11 @@ def clean_customers(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def load_raw() -> dict[str, pd.DataFrame]:
+def load_raw(raw_dir: Path | None = None) -> dict[str, pd.DataFrame]:
+    raw_dir = Path(raw_dir) if raw_dir else RAW_DIR
     data = {}
     for t in TABLES:
-        f = RAW_DIR / f"{t}.csv"
+        f = raw_dir / f"{t}.csv"
         if not f.exists():
             raise FileNotFoundError(f"{f} missing. Run: python -m database.generate_data")
         data[t] = pd.read_csv(f)
@@ -47,13 +48,13 @@ def load_raw() -> dict[str, pd.DataFrame]:
     return data
 
 
-def build_database() -> Path:
-    data = load_raw()
-    db_path = _db_path()
+def build_database(db_path: Path | None = None, raw_dir: Path | None = None) -> Path:
+    data = load_raw(raw_dir)
+    db_path = Path(db_path) if db_path else _db_path()
     if db_path.exists():
         db_path.unlink()          # rebuild from scratch so the script is repeatable
 
-    conn = get_write_connection()
+    conn = get_write_connection(db_path)
     try:
         conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
         for t in TABLES:

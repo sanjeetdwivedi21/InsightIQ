@@ -1,0 +1,152 @@
+{
+  "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "results": [
+    {
+      "id": 1,
+      "question": "Why did revenue decrease in March?",
+      "route": "revenue_change",
+      "status": "success",
+      "llm_calls": 2,
+      "charts": [
+        "line",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "heatmap"
+      ],
+      "seconds": 23.9,
+      "source": "llm",
+      "attempts": 2,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 2,
+      "question": "Why did revenue decrease in May?",
+      "route": "revenue_change",
+      "status": "success",
+      "llm_calls": 1,
+      "charts": [
+        "line",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "heatmap"
+      ],
+      "seconds": 9.0,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 3,
+      "question": "Why did revenue decrease in November 2024?",
+      "route": "revenue_change",
+      "status": "success",
+      "llm_calls": 1,
+      "charts": [
+        "line",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "bar",
+        "heatmap"
+      ],
+      "seconds": 10.7,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 4,
+      "question": "Which product category generated the highest revenue?",
+      "route": "sql",
+      "status": "success",
+      "llm_calls": 2,
+      "charts": [
+        "kpi"
+      ],
+      "seconds": 4.7,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 5,
+      "question": "Who are our top 10 customers by revenue?",
+      "route": "sql",
+      "status": "success",
+      "llm_calls": 2,
+      "charts": [
+        "hbar"
+      ],
+      "seconds": 6.8,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 6,
+      "question": "Show monthly revenue for 2025.",
+      "route": "sql",
+      "status": "success",
+      "llm_calls": 2,
+      "charts": [
+        "line"
+      ],
+      "seconds": 8.0,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 7,
+      "question": "What is the average order value by customer segment?",
+      "route": "sql",
+      "status": "success",
+      "llm_calls": 2,
+      "charts": [
+        "bar"
+      ],
+      "seconds": 8.0,
+      "source": "llm",
+      "attempts": 1,
+      "issues": [],
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "id": 8,
+      "question": "What is the weather in Delhi today?",
+      "route": "sql",
+      "status": "cannot_answer",
+      "llm_calls": 1,
+      "charts": [],
+      "seconds": 0.6,
+      "passed": true,
+      "source": "-",
+      "attempts": 0,
+      "issues": [],
+      "reason": "status=cannot_answer"
+    }
+  ]
+}
