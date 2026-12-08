@@ -65,6 +65,11 @@ class Insight:
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "Insight":
+        """Rebuild an Insight from to_dict() output (for example from the history database)."""
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
     def to_markdown(self) -> str:
         out = [f"## Executive summary\n{self.executive_summary}\n"]
         out.append("## Key findings\n" + ("\n".join(f"- {i['text']}" for i in self.key_findings) or "- None"))

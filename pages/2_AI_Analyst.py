@@ -27,7 +27,7 @@ for i, r in enumerate(results):
     with st.chat_message("user"):
         st.markdown(r.question)
     with st.chat_message("assistant"):
-        render_result(r, key=f"past-{i}")
+        render_result(r, key=f"turn-{i}")
 
 question = st.chat_input("Ask a question, for example: Why did revenue decrease in March?")
 question = question or st.session_state.pop("pending_question", None)
@@ -40,7 +40,7 @@ if question:
     with st.chat_message("assistant"):
         with st.spinner("Analysing your question..."):
             result = orch.ask(question, convo)
-        render_result(result, key=f"new-{len(results)}")
+        render_result(result, key=f"turn-{len(results)}")
     results.append(result)
     state.count_question()
     store.add(result)

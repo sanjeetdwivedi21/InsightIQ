@@ -14,6 +14,7 @@ import streamlit as st
 
 from config.settings import get_settings
 from database.bootstrap import ensure_database
+from src.reports.report_store import ReportStore
 from src.services.history_store import HistoryStore
 from src.services.orchestrator import Conversation, Orchestrator
 
@@ -42,12 +43,21 @@ def _history() -> HistoryStore:
     return HistoryStore()
 
 
+@st.cache_resource
+def _reports() -> ReportStore:
+    return ReportStore()
+
+
 def orchestrator() -> Orchestrator:
     return st.session_state.get("_orchestrator_override") or _orchestrator()
 
 
 def history_store() -> HistoryStore:
     return st.session_state.get("_history_override") or _history()
+
+
+def report_store() -> ReportStore:
+    return st.session_state.get("_report_override") or _reports()
 
 
 def conversation() -> Conversation:

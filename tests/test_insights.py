@@ -175,6 +175,21 @@ def test_query_result_evidence_has_descriptive_facts_and_a_table():
     assert labelled.facts[1]["statement"] == "For Electronics, revenue is ₹7.68 crore."
 
 
+def test_row_labels_in_facts_read_naturally():
+    top = pd.DataFrame({"customer_id": [9, 10, 3], "revenue": [9457000.0, 5686000.0, 5244000.0]})
+    st = {f["id"]: f["statement"] for f in evidence_from_query("Top customers", "S", top).facts}
+    assert st["top_item"] == "Customer 9 is highest with ₹94.57 lakh."
+    assert st["bottom_item"] == "Customer 3 is lowest with ₹52.44 lakh."
+    assert "Customer 9 accounts for" in st["total_and_share"] and "9.0" not in " ".join(st.values())
+    floaty = pd.DataFrame({"customer_id": [9.0, 10.0, 3.0], "revenue": [9457000.0, 5686000.0, 5244000.0]})
+    assert evidence_from_query("Top customers", "S", floaty).facts[1]["statement"] == "Customer 9 is highest with ₹94.57 lakh."
+    one = evidence_from_query("best", "S", pd.DataFrame({"customer_id": [9], "revenue": [9457000.0]}))
+    assert one.facts[1]["statement"] == "For Customer 9, revenue is ₹94.57 lakh."
+    trend = evidence_from_query("trend", "S", pd.DataFrame({"order_month": ["2025-01", "2025-02", "2025-03"],
+                                                            "revenue": [1e6, 2e6, 1.5e6]}))
+    assert "in 2025-01" in trend.facts[1]["statement"] and "in 2025-02" in trend.facts[2]["statement"]
+
+
 # ====================================================================== parsing and verification
 def test_parse_accepts_fenced_json_and_surrounding_prose():
     reply = good_reply(ev_of(march_pack()))

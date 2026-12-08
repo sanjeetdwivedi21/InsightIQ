@@ -15,6 +15,7 @@ AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
 
 from src.ai.insight_generator import InsightGenerator  # noqa: E402
 from src.ai.sql_generator import SQLGenerator  # noqa: E402
+from src.reports.report_store import ReportStore  # noqa: E402
 from src.services.history_store import HistoryStore  # noqa: E402
 from src.services.nl2sql import NL2SQLEngine  # noqa: E402
 from src.services.orchestrator import Orchestrator  # noqa: E402
@@ -25,12 +26,13 @@ SQL = {"Revenue by category": _fenced("SELECT category, SUM(revenue) AS revenue 
        "Delete all orders": "DELETE FROM orders"}
 
 
-def make_app(page: str, store: HistoryStore | None = None):
+def make_app(page: str, store: HistoryStore | None = None, reports: ReportStore | None = None):
     llm = SmartLLM(SQL)
     orch = Orchestrator(engine=NL2SQLEngine(SQLGenerator(llm=llm, schema_text="S")), insights=InsightGenerator(llm=llm))
     at = AppTest.from_file(str(BASE / page), default_timeout=120)
     at.session_state["_orchestrator_override"] = orch
     at.session_state["_history_override"] = store or HistoryStore(Path(tempfile.mkdtemp()) / "app.db")
+    at.session_state["_report_override"] = reports or ReportStore(Path(tempfile.mkdtemp()) / "reports.db")
     return at, orch
 
 
@@ -126,3 +128,35 @@ def test_history_and_reports_pages_with_no_data_and_with_data():
     at, _ = make_app("pages/5_Reports.py", store)
     at.run()
     assert not at.exception and len(at.download_button) == 3
+
+
+def labels(at) -> list[str]:
+    return [b.label for b in at.download_button]
+
+
+def test_ai_analyst_creates_a_pdf_report_that_stays_downloadable():
+    reports = ReportStore(Path(tempfile.mkdtemp()) / "reports.db")
+    at, _ = make_app("pages/2_AI_Analyst.py", reports=reports)
+    at.run()
+    at.chat_input[0].set_value("Revenue by category").run()
+    assert "Download the PDF report" not in labels(at)
+    at.button("turn-0-pdf").click().run()
+    assert not at.exception and reports.count() == 1
+    assert reports.get(1)["pdf"][:5] == b"%PDF-" and "Download the PDF report" in labels(at)
+    at.chat_input[0].set_value("Revenue by category").run()                 # still there after another rerun
+    assert not at.exception and "Download the PDF report" in labels(at)
+
+
+def test_reports_page_makes_a_pdf_for_an_earlier_analysis_and_lists_it():
+    store = HistoryStore(Path(tempfile.mkdtemp()) / "app.db")
+    reports = ReportStore(Path(tempfile.mkdtemp()) / "reports.db")
+    _, orch = make_app("app.py", store, reports)
+    store.add(orch.ask("Revenue by category"))
+    at, _ = make_app("pages/5_Reports.py", store, reports)
+    at.run()
+    assert not at.exception and "No PDF reports have been created yet." in texts(at.info)
+    at.button("report-create").click().run()
+    assert not at.exception and reports.count() == 1
+    assert "Download the PDF report" in labels(at) and "Download this report" in labels(at)
+    at.button("saved-delete").click().run()
+    assert not at.exception and reports.count() == 0

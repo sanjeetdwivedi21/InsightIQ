@@ -9,7 +9,10 @@ import pandas as pd
 import streamlit as st
 
 from src.analytics.common import fmt_pct
+from src.reports.pipeline import create_report
+from src.reports.report_builder import ReportError
 from src.services.exports import dataframe_to_csv, insight_to_markdown
+from src.ui import state
 from src.ui.compat import show_plotly, show_table
 from src.visualization.formatting import kpi_money
 
@@ -71,6 +74,27 @@ def _answer_tab(result, key: str) -> None:
     st.download_button("Download this analysis (Markdown)",
                        insight_to_markdown(result.question, ins.to_markdown(), result.sql, ins.source),
                        file_name="insightiq_analysis.md", mime="text/markdown", key=f"{key}-dl-md")
+    _pdf_section(result, key)
+
+
+def _pdf_section(result, key: str) -> None:
+    """Create a PDF report for this analysis; the file stays downloadable across reruns."""
+    session_key = f"{key}-pdf-bytes"
+    if st.button("Create PDF report", key=f"{key}-pdf"):
+        with st.spinner("Building the PDF report..."):
+            try:
+                sales, orders = state.orchestrator().data()
+                pdf, name, _ = create_report(result, sales, orders, state.report_store())
+                st.session_state[session_key] = (pdf, name)
+            except ReportError as exc:
+                st.warning(str(exc))
+            except Exception as exc:                      # unexpected: tell the user, keep the page alive
+                st.error(f"The PDF report could not be created: {exc}")
+    if session_key in st.session_state:
+        pdf, name = st.session_state[session_key]
+        st.download_button("Download the PDF report", pdf, file_name=name, mime="application/pdf",
+                           key=f"{key}-pdf-dl")
+        st.caption("The report is also saved on the Reports page.")
 
 
 def _data_tab(result, key: str) -> None:

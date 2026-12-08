@@ -141,7 +141,7 @@ def summarize_result(df: pd.DataFrame) -> list[dict]:
 
     if n == 1:
         label_cols = cats + times
-        who = f"For {', '.join(_lab(df[c].iloc[0]) for c in label_cols[:2])}, " if label_cols else ""
+        who = f"For {', '.join(_lab(df[c].iloc[0], c) for c in label_cols[:2])}, " if label_cols else ""
         for c in nums[:4]:
             value = format_value(float(df[c].iloc[0]), infer_unit(c))
             facts.append(_fact(f"value_{c}", f"{who}{prettify(c).lower()} is {value}." if who
@@ -155,35 +155,46 @@ def summarize_result(df: pd.DataFrame) -> list[dict]:
         t = times[0]
         d = df.assign(_v=vals).dropna(subset=["_v"]).sort_values(t)
         if len(d) >= 2:
-            first, last = d.iloc[0], d.iloc[-1]
-            change = pct_change(last["_v"], first["_v"])
+            d = d.reset_index(drop=True)
+            first_v, last_v = float(d["_v"].iloc[0]), float(d["_v"].iloc[-1])
+            change = pct_change(last_v, first_v)
             facts.append(_fact("trend_overview",
-                               f"{prettify(m)} went from {format_value(first['_v'], unit)} in {_lab(first[t])} to "
-                               f"{format_value(last['_v'], unit)} in {_lab(last[t])}"
+                               f"{prettify(m)} went from {format_value(first_v, unit)} in {_lab(d[t].iloc[0], t)} to "
+                               f"{format_value(last_v, unit)} in {_lab(d[t].iloc[-1], t)}"
                                + (f" ({fmt_pct(change)})." if change is not None else ".")))
-            hi, lo = d.loc[d["_v"].idxmax()], d.loc[d["_v"].idxmin()]
+            hi_i, lo_i = int(d["_v"].idxmax()), int(d["_v"].idxmin())
             facts.append(_fact("trend_extremes",
-                               f"The highest {prettify(m).lower()} was {format_value(hi['_v'], unit)} in {_lab(hi[t])} "
-                               f"and the lowest was {format_value(lo['_v'], unit)} in {_lab(lo[t])}."))
+                               f"The highest {prettify(m).lower()} was {format_value(float(d['_v'].iloc[hi_i]), unit)} "
+                               f"in {_lab(d[t].iloc[hi_i], t)} and the lowest was "
+                               f"{format_value(float(d['_v'].iloc[lo_i]), unit)} in {_lab(d[t].iloc[lo_i], t)}."))
     elif cats:
         c = cats[0]
-        d = df.assign(_v=vals).dropna(subset=["_v"]).sort_values("_v", ascending=False)
+        d = df.assign(_v=vals).dropna(subset=["_v"]).sort_values("_v", ascending=False).reset_index(drop=True)
         if len(d):
-            top, bottom = d.iloc[0], d.iloc[-1]
-            facts.append(_fact("top_item", f"{_lab(top[c])} is highest with {format_value(top['_v'], unit)}."))
+            top_label, bottom_label = _lab(d[c].iloc[0], c), _lab(d[c].iloc[-1], c)
+            top_val, bottom_val = float(d["_v"].iloc[0]), float(d["_v"].iloc[-1])
+            facts.append(_fact("top_item", f"{top_label} is highest with {format_value(top_val, unit)}."))
             if len(d) > 1:
-                facts.append(_fact("bottom_item", f"{_lab(bottom[c])} is lowest with {format_value(bottom['_v'], unit)}."))
+                facts.append(_fact("bottom_item", f"{bottom_label} is lowest with {format_value(bottom_val, unit)}."))
             additive = not _AVERAGE_LIKE.search(m) and (d["_v"] >= 0).all() and d["_v"].sum() > 0
             if additive and len(d) > 1:
                 total = float(d["_v"].sum())
                 facts.append(_fact("total_and_share",
-                                   f"The {len(d)} rows total {format_value(total, unit)}; {_lab(top[c])} accounts for "
-                                   f"{top['_v'] / total * 100:.1f}% of it."))
+                                   f"The {len(d)} rows total {format_value(total, unit)}; {top_label} accounts for "
+                                   f"{top_val / total * 100:.1f}% of it."))
     return facts
 
 
-def _lab(v) -> str:
-    return v.strftime("%b %Y") if isinstance(v, pd.Timestamp) else str(v)
+def _lab(v, column: str = "") -> str:
+    """How a row label reads in a sentence: 'Customer 9' for an id column, 'Mar 2025' for a date, never '9.0'."""
+    if isinstance(v, pd.Timestamp):
+        return v.strftime("%b %Y")
+    if isinstance(v, float) and v == int(v):
+        v = int(v)
+    name = str(column).lower()
+    if name.endswith("_id") and name != "id":
+        return f"{prettify(name[:-3])} {v}"
+    return str(v)
 
 
 def evidence_from_query(question: str, sql: str, df: pd.DataFrame, max_rows: int = 20) -> EvidencePack:

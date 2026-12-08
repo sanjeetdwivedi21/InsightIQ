@@ -4,8 +4,8 @@ Ask business questions in plain English and get back SQL, analysis, charts, insi
 
 InsightIQ is a portfolio project that mimics what a business analyst does every day: write SQL, analyse the results, build charts and explain what the numbers mean. Non-technical users should be able to ask *"Why did revenue decrease in March?"* and get an answer that is backed by real data.
 
-> **Project status: in development (Phase 7 of 9 complete).**
-> The data layer, the natural-language-to-SQL engine, the analytics engine, the chart engine, the AI insight generator and the Streamlit dashboard are finished and tested. PDF reports, the final security review and deployment are still to come. Sections below clearly mark what is **done** and what is **planned**.
+> **Project status: in development (Phase 8 of 9 complete).**
+> The data layer, the natural-language-to-SQL engine, the analytics engine, the chart engine, the AI insight generator, the Streamlit dashboard and PDF reports are finished and tested. The final security review, optimisation and deployment preparation are still to come. Sections below clearly mark what is **done** and what is **planned**.
 
 ---
 
@@ -20,7 +20,7 @@ InsightIQ is a portfolio project that mimics what a business analyst does every 
 | 5 | Automated Plotly visualization engine | Done (tests in `tests/test_visualization.py`) |
 | 6 | AI business insight generator (with verification) and orchestrator | Done (tests in `tests/test_insights.py`) |
 | 7 | Streamlit dashboard (5 pages) | Done (tests in `tests/test_dashboard_services.py` and `tests/test_ui_pages.py`) |
-| 8 | PDF and CSV report generation | Planned |
+| 8 | PDF and CSV report generation | Done (tests in `tests/test_reports.py`) |
 | 9 | Testing, security review, optimization, deployment | Planned |
 
 ---
@@ -209,9 +209,28 @@ Run it with `streamlit run app.py`. Pages:
 - **AI Analyst:** a chat. Example questions, the answer in tabs (Answer, Charts, Data, SQL and checks, Findings), the SQL that ran and its safety checks, how the AI's answer was verified, and follow-up questions that use the earlier SQL as context.
 - **Data Explorer:** tables, columns and keys, previews and per-column statistics (read-only; table names are checked against a fixed list).
 - **Query History:** every question with status, SQL, time, AI calls and a preview of the result, kept in a separate app database.
-- **Reports:** download an earlier analysis as Markdown, CSV or JSON (PDF reports are the next phase).
+- **Reports:** create a PDF report for any earlier analysis, re-download previous reports, or export an analysis as Markdown, CSV or JSON. A PDF can also be created straight from an answer on the AI Analyst page.
 
 Design choices: the pages are thin and call the same orchestrator the tests use; the business database is built automatically at start-up if it is missing (so a hosted app works without the `.db` file); each browser session can ask a limited number of questions (`MAX_QUESTIONS_PER_SESSION`, default 30) to protect the AI quota; downloaded CSV files neutralise text that a spreadsheet could run as a formula. On a hosted app the history file lives on temporary storage and can be reset when the app restarts.
+
+### 11. PDF reports
+
+Every successful analysis can become a PDF (`src/reports/`, built with ReportLab and matplotlib). A report contains, in order: the original question, executive summary, key figures (KPI cards), key findings, analytical breakdown with tables, visualizations, business interpretation, possible reasons (clearly labelled as hypotheses, not confirmed), recommendations, confidence and limitations, assumptions and definitions, and an appendix with the computed facts, the SQL used and how the answer was checked. Each page carries the generation date and "Page x of y".
+
+How it stays honest and consistent with the dashboard:
+
+- The report is assembled only from results that already exist (the verified insight, the computed facts, the same tables and charts). It makes **no new analysis and no AI call**.
+- Charts are the dashboard's own Plotly figures, translated to images with matplotlib, so the PDF shows the same chart and numbers (no browser or kaleido needed).
+- A report for an earlier question in the history recomputes the data and charts from the read-only database and reuses the stored insight text. Stored SQL is validated again before it runs.
+- The rupee sign needs a font that has it, so the DejaVu Sans font that ships with matplotlib is embedded.
+- Text from questions or AI answers is escaped, so it cannot inject markup into the PDF.
+- Created reports are kept in the app database (newest 30) so they can be downloaded again.
+
+Tests check the sections and their order, that the insight text, facts, KPI numbers, date and page numbers appear in the PDF, that no heading is left alone at the bottom of a page, hostile and very long text, the report store, and rebuilding reports from the history without the AI. Reading the text back out of a PDF needs `pip install pypdf`; those checks are skipped if it is missing.
+
+```bash
+python -m pytest tests/test_reports.py -v
+```
 
 ---
 
@@ -295,6 +314,7 @@ python -m pytest tests/test_visualization.py -v              # chart engine
 python -m src.visualization.demo --month 2025-03 --open      # see the charts in your browser
 python -m pytest tests/test_insights.py -v                   # insight generator + orchestrator (offline)
 python -m pytest tests/test_dashboard_services.py -v         # dashboard data, explorer, history, exports
+python -m pytest tests/test_reports.py -v                    # PDF reports (pip install pypdf for the text checks)
 python -m pytest tests/test_ui_pages.py -v                   # runs every Streamlit page headlessly
 streamlit run app.py                                         # start the app
 python -m src.services.orchestrator "Why did revenue decrease in March?"   # full pipeline (needs your API key)
@@ -323,12 +343,12 @@ InsightIQ/
 ├── src/
 │   ├── models.py               # result containers
 │   ├── ai/                     # llm_client, prompts, sql_generator, evidence, number_check, insight_generator
+│   ├── analytics/              # revenue, product, customer analysis; revenue_drop investigation
 │   ├── sql/                    # sql_validator, query_executor, schema_provider
 │   ├── services/               # nl2sql, orchestrator, dashboard_data, data_explorer, history_store, exports
-│   ├── ui/                     # Streamlit helpers: theme, compat, state, components
-│   ├── analytics/              # revenue, product, customer analysis; revenue_drop investigation
 │   ├── visualization/          # chart_selector, chart_generator, investigation_charts, formatting, demo
-│   └── reports/                # (planned)
+│   ├── reports/                # PDF reports: fonts, static_charts, report_builder, report_generator, report_store, pipeline
+│   └── ui/                     # Streamlit helpers: theme, compat, state, components
 ├── pages/                      # 1_Dashboard, 2_AI_Analyst, 3_Data_Explorer, 4_Query_History, 5_Reports
 ├── .streamlit/config.toml      # theme and server settings
 └── tests/
@@ -338,6 +358,7 @@ InsightIQ/
     ├── test_visualization.py
     ├── test_insights.py
     ├── test_dashboard_services.py
+    ├── test_reports.py
     ├── test_ui_pages.py        # headless page tests (Streamlit AppTest)
     ├── live_insight_eval.py    # measures the real model as insight writer
     └── live_eval.py            # benchmark with reference queries
