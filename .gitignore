@@ -1,11 +1,13 @@
 .env
+.streamlit/secrets.toml
 __pycache__/
 *.pyc
 .venv/
 venv/
-logs/
-data/processed/*.db
-.ipynb_checkpoints/
 .pytest_cache/
-.DS_Store
+.ipynb_checkpoints/
+data/processed/*.db
+data/processed/charts/
+logs/
 *.zip
+.DS_Store

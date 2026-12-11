@@ -20,6 +20,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+from src.ai.cache import AnswerCache
 from src.ai.evidence import EvidencePack
 from src.ai.number_check import find_unverified
 from src.ai.prompts import INSIGHT_REPAIR_PROMPT, INSIGHT_SYSTEM_PROMPT
@@ -314,9 +315,13 @@ _TO_CONFIRM = {
 
 
 # --------------------------------------------------------------------------- generator
+_UNSET = object()
+
+
 class InsightGenerator:
-    def __init__(self, llm=None, max_repairs: int = 1, max_tokens: int = 6000) -> None:
+    def __init__(self, llm=None, max_repairs: int = 1, max_tokens: int = 6000, cache=_UNSET) -> None:
         self._llm = llm
+        self.cache = AnswerCache.from_env() if cache is _UNSET else cache
         self.max_repairs = max_repairs
         self.max_tokens = max_tokens
 
@@ -329,6 +334,19 @@ class InsightGenerator:
 
     def generate(self, pack: EvidencePack) -> Insight:
         from src.ai.llm_client import LLMError
+
+        ckey = AnswerCache.key(INSIGHT_SYSTEM_PROMPT, pack.prompt_json()) if self.cache is not None else None
+        if ckey:
+            hit = self.cache.get("insight", ckey)
+            if hit:
+                try:
+                    cached = Insight.from_dict(json.loads(hit))
+                    if not verify_insight(cached, pack):          # a cached answer is checked again before use
+                        cached.source = "llm"
+                        cached.verification = {"passed": True, "issues": [], "attempts": 0, "llm_calls": 0, "cached": True}
+                        return cached
+                except (ValueError, TypeError, KeyError):
+                    pass
 
         messages = [{"role": "user", "content": "EVIDENCE (the only information you may use):\n"
                      + pack.prompt_json() + "\n\nWrite the analysis now, as one JSON object."}]
@@ -349,6 +367,8 @@ class InsightGenerator:
             if insight is not None and not issues:
                 insight.source = "llm"
                 insight.verification = {"passed": True, "issues": [], "attempts": attempt, "llm_calls": calls}
+                if ckey:
+                    self.cache.put("insight", ckey, json.dumps(insight.to_dict(), default=str))
                 return insight
             logger.info("insight attempt %d failed verification: %s", attempt, "; ".join(issues)[:300])
             messages += [{"role": "assistant", "content": reply},

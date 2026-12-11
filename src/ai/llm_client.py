@@ -18,6 +18,7 @@ import re
 import time
 
 from config.settings import get_settings
+from src.utils.logger import redact
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +169,7 @@ class LLMClient:
         }
         if status in hints:
             return f"LLM error ({status}): {hints[status]}"
-        return f"LLM request failed ({type(exc).__name__}): {str(exc)[:200]}"
+        return f"LLM request failed ({type(exc).__name__}): {redact(str(exc))[:200]}"
 
 
 def _self_check() -> int:

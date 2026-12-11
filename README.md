@@ -4,8 +4,8 @@ Ask business questions in plain English and get back SQL, analysis, charts, insi
 
 InsightIQ is a portfolio project that mimics what a business analyst does every day: write SQL, analyse the results, build charts and explain what the numbers mean. Non-technical users should be able to ask *"Why did revenue decrease in March?"* and get an answer that is backed by real data.
 
-> **Project status: in development (Phase 8 of 9 complete).**
-> The data layer, the natural-language-to-SQL engine, the analytics engine, the chart engine, the AI insight generator, the Streamlit dashboard and PDF reports are finished and tested. The final security review, optimisation and deployment preparation are still to come. Sections below clearly mark what is **done** and what is **planned**.
+> **Project status: all nine build phases are complete; it has not been deployed to a host yet (see `DEPLOYMENT.md`).**
+> The data layer, the natural-language-to-SQL engine, the analytics engine, the chart engine, the AI insight generator, the Streamlit dashboard and PDF reports are finished and tested. Phase 9 (security review, optimisation, deployment preparation) is done; what was and was not tested is listed in section 12. Sections below clearly mark what is **done** and what is **planned**.
 
 ---
 
@@ -21,7 +21,7 @@ InsightIQ is a portfolio project that mimics what a business analyst does every 
 | 6 | AI business insight generator (with verification) and orchestrator | Done (tests in `tests/test_insights.py`) |
 | 7 | Streamlit dashboard (5 pages) | Done (tests in `tests/test_dashboard_services.py` and `tests/test_ui_pages.py`) |
 | 8 | PDF and CSV report generation | Done (tests in `tests/test_reports.py`) |
-| 9 | Testing, security review, optimization, deployment | Planned |
+| 9 | Testing, security, optimisation, deployment preparation | Done (tests in `tests/test_security.py` and `tests/test_cache.py`; see section 12) |
 
 ---
 
@@ -232,6 +232,27 @@ Tests check the sections and their order, that the insight text, facts, KPI numb
 python -m pytest tests/test_reports.py -v
 ```
 
+### 12. Security, testing and deployment status
+
+Only checks that were actually run are listed as passed.
+
+| Area | What was checked | How |
+|---|---|---|
+| SQL safety | SELECT only, one statement, allowed tables, read-only connection, time and row limits, blocked write/admin keywords | 30 automated tests; a one-off fuzz run of 60,000 random SQL strings found no violation (this shows no bug was found, not that none exists) |
+| Secrets | No key-like text in the repository; `.env`, `*.zip`, secrets file and databases are git-ignored; `.env.example` has empty key values | automated (`test_security.py`) |
+| Logging and errors | Keys and tokens are redacted from log lines and from error messages shown to users; settings print without the key | automated |
+| Dependencies | Every import is in `requirements.txt`; unused packages (SQLAlchemy, LangChain) were removed | automated, plus a manual audit |
+| Input validation | Question length and control characters, safe table names in the explorer, escaped text in PDFs, spreadsheet-safe CSV | automated |
+| AI accuracy | Every AI number is checked against the computed facts; wrong answers fall back to a verified summary | automated, plus a live run on the real model: 7 of 7 insights verified (6 first try, 1 repaired) over 8 questions |
+| Analytics | Totals reconcile with plain SQL; exact formulas on hand-checked data | automated |
+| Performance | The 17 benchmark queries took a median of about 12 ms (max about 19 ms) on about 22,000 order lines; the main lookups use the indexes | measured once on the author's data |
+| LLM-call reduction | Verified insights and working SQL are reused (opt-in `LLM_CACHE=on`); cached answers are re-verified; failed or fallback answers are never cached | automated |
+| Error recovery | Retries with back-off, empty-answer retry, fallback summary, a failing chart or PDF never blocks the answer | automated |
+
+**Not tested:** a deployed instance; many users at once; datasets much larger than the sample (row limits exist but were not exercised at scale); an independent security review; prompt-injection attempts beyond the cases in the tests; accessibility; other browsers than the author's.
+
+**Known limits:** the number check proves a number exists in the evidence, not that it is attached to the right label; the data is synthetic; free AI endpoints are rate limited and models are retired over time; on a hosted app the history, reports and cache are temporary.
+
 ---
 
 ## Getting started
@@ -262,7 +283,7 @@ source .venv/bin/activate
 Install dependencies and create your environment file:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env        # Windows: copy .env.example .env
 ```
 

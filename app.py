@@ -5,6 +5,10 @@ Streamlit's st.Page / st.navigation give every page a proper name and icon in th
 """
 import streamlit as st
 
+from src.utils.logger import setup_logging
+
+setup_logging()
+
 pages = [
     st.Page("views/home.py", title="Home", icon="📈", default=True),
     st.Page("pages/1_Dashboard.py", title="Dashboard", icon="📊"),

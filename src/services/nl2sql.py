@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import re
 
+from src.ai.cache import AnswerCache
 from src.ai.sql_generator import SQLGenerator
 from src.models import QueryOutcome
 from src.sql.query_executor import QueryExecutionError, QueryTimeoutError, execute_query
@@ -29,10 +30,21 @@ def clean_question(question: str) -> str:
     return _CONTROL_CHARS.sub("", question or "").strip()
 
 
+_UNSET = object()
+
+
 class NL2SQLEngine:
-    def __init__(self, generator: SQLGenerator | None = None, max_repairs: int = 1) -> None:
+    def __init__(self, generator: SQLGenerator | None = None, max_repairs: int = 1, cache=_UNSET) -> None:
         self.generator = generator or SQLGenerator()
         self.max_repairs = max_repairs
+        self.cache = AnswerCache.from_env() if cache is _UNSET else cache
+
+    def _cache_key(self, question: str, history) -> str | None:
+        system = getattr(self.generator, "_system", None)
+        if self.cache is None or system is None:
+            return None
+        last_sql = history[-1][1] if history else ""
+        return AnswerCache.key(question.lower(), last_sql, system())
 
     def ask(self, question: str, history: list[tuple[str, str]] | None = None) -> QueryOutcome:
         question = clean_question(question)
@@ -48,6 +60,15 @@ class NL2SQLEngine:
 
         from src.ai.llm_client import LLMError   # local import keeps this module light for tests
 
+        ckey = self._cache_key(question, history)
+        if ckey:
+            cached_sql = self.cache.get("sql", ckey)
+            if cached_sql:
+                error, _, _ = self._try_run(cached_sql, out)         # validated and run like any other SQL
+                if error is None:
+                    out.attempts, out.sql_history = 1, [cached_sql]
+                    return self._done(out)
+                out.sql, out.status = "", "error"                     # stale entry: ask the AI instead
         try:
             gen = self.generator.generate(question, history)
             out.llm_calls += 1
@@ -64,6 +85,8 @@ class NL2SQLEngine:
                     out.attempts = attempt
                     error, repairable, kind = self._try_run(gen.sql, out)
                     if error is None:
+                        if ckey:
+                            self.cache.put("sql", ckey, out.sql)
                         return self._done(out)
                 if not repairable or attempt > self.max_repairs:
                     out.error = error
